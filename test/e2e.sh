@@ -1,8 +1,9 @@
 #!/bin/bash
 # End to end: socket-activated Caddy (user systemd) on fd/3 http, fd/4 h1+h2, fdgram/5 h3, idle_exit 1s.
 # Needs: go, curl with HTTP/3, systemd --user. Ports 28080/28443 on 127.0.0.1.
-set -u; cd "$(dirname "$0")"; T=$(mktemp -d); U=idle-exit-e2e
-trap 'systemctl --user stop $U.socket $U.service 2>/dev/null; rm -rf $T' EXIT
+set -u; cd "$(dirname "$0")"; T=$(mktemp -d); U=idle-exit-e2e-$$
+clean() { systemctl --user stop $U.socket $U.service 2>/dev/null; systemctl --user reset-failed $U.socket $U.service 2>/dev/null; }
+clean; trap 'clean; rm -rf $T' EXIT
 go build -o $T/caddy ./caddy || exit 1
 head -c 8000000 /dev/urandom > $T/big.bin; echo small > $T/small.txt
 cat > $T/Caddyfile <<EOC
@@ -77,4 +78,6 @@ done
 # Intent: repeated wake/exit cycles never trip systemd's start limit.
 f=0; for i in $(seq 10); do c=$(curl $R --http2 https://a.test:28443/small.txt -o /dev/null -w '%{http_code}'); [ "$c" = 200 ] || f=$((f+1)); gone >/dev/null; done
 chk "10 wake/exit cycles" "$f" "0"
+# Intent: every idle exit was clean (exit 0). Stop first, so the journal holds the whole run.
+clean; chk "no crash or failed exit" "$(journalctl --user -q -u $U.service -o cat | rg -c 'panic|Failed with result|status=[1-9]' || true)" ""
 echo "== $ok ok, $bad fail"; [ $bad = 0 ]

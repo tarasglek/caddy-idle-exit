@@ -299,3 +299,30 @@ func TestClosedListenerLeavesList(t *testing.T) {
 		t.Fatalf("after close: %d listeners, want %d", got, before)
 	}
 }
+
+// closeHook is an inner listener whose Close runs a hook, like Caddy closing our wrapper when its accept loop ends.
+type closeHook struct {
+	net.Listener
+	hook func()
+}
+
+func (c *closeHook) Close() error { c.hook(); return nil }
+
+// Shutdown closes listeners while Caddy closes the wrappers (which edit the list): no listener may be skipped or nil.
+func TestShutdownSurvivesWrapperCloses(t *testing.T) {
+	saved := idle
+	defer func() { idle = saved }()
+	idle = &tracker{stopCaddy: func() error { return nil }}
+	closed := 0
+	for range 3 {
+		in := &closeHook{}
+		in.hook = func() { closed++; idle.forget(in) }
+		idle.lns = append(idle.lns, in)
+	}
+	if err := idle.shutdown(); err != nil {
+		t.Fatal(err)
+	}
+	if closed != 3 || len(idle.lns) != 0 {
+		t.Fatalf("closed %d of 3, %d left in list", closed, len(idle.lns))
+	}
+}

@@ -145,7 +145,7 @@ func (c *conn) Close() error {
 // (server.go:2084).
 func (t *tracker) shutdown() error {
 	t.mu.Lock()
-	lns := t.lns
+	lns := slices.Clone(t.lns) // each Close below makes Caddy close our wrapper, which edits t.lns
 	t.mu.Unlock()
 	for _, l := range lns {
 		l.Close()
@@ -192,10 +192,14 @@ type listener struct{ net.Listener }
 
 // Close drops l from the shutdown list: a reload closes the old listener.
 func (l *listener) Close() error {
-	idle.mu.Lock()
-	idle.lns = slices.DeleteFunc(idle.lns, func(x net.Listener) bool { return x == l.Listener })
-	idle.mu.Unlock()
+	idle.forget(l.Listener)
 	return l.Listener.Close()
+}
+
+func (t *tracker) forget(l net.Listener) {
+	t.mu.Lock()
+	t.lns = slices.DeleteFunc(t.lns, func(x net.Listener) bool { return x == l })
+	t.mu.Unlock()
 }
 
 func (l *listener) Accept() (net.Conn, error) {
