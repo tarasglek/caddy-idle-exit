@@ -84,7 +84,8 @@ on-demand TLS `ask` endpoint) Caddy's own keep-alive connection holds it up fore
 ## See also
 
 [hostgate](https://github.com/tarasglek/hostgate): drops connections for unknown host names (TLS SNI, HTTP Host) in the kernel,
-so scanners never reach Caddy and never wake it. Untested together: hostgate attaches to the service's cgroup,
-and with socket activation systemd creates the sockets.
+so most scanners never wake it. Attach it to the `.socket` unit's cgroup, not the service's: systemd creates the
+listeners there. Units and what still wakes Caddy (HTTP/3, split hellos, requests without Host):
+[Socket-activated Caddy](https://github.com/tarasglek/hostgate#socket-activated-caddy-caddy-idle-exit).
 
 MIT
